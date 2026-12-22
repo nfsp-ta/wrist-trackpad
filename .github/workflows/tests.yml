@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install cryptography zeroconf
+      - run: python -m pip install --only-binary cryptography --prefer-binary cryptography zeroconf
       - run: python -m unittest -v test_daemon test_system.ProcessTest.test_udp test_system.ProcessTest.test_tcp test_system.ProcessTest.test_survives_a_watch_that_vanishes
       - name: Real pointer
         if: ${{ !cancelled() && runner.os != 'Linux' }}

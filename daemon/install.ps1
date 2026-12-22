@@ -51,7 +51,7 @@ Stop-Daemon
 $rest = @($python | Select-Object -Skip 1)
 & $python[0] @rest -m venv $venv
 if ($LASTEXITCODE) { throw 'Could not create the Python environment.' }
-& "$venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check cryptography
+& "$venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check --only-binary cryptography cryptography
 if ($LASTEXITCODE) { throw 'Could not install the cryptography package.' }
 
 $add = @"

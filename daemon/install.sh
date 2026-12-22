@@ -13,7 +13,7 @@ if [ "$(uname)" = Darwin ]; then
         { echo "Python 3.9 or later is needed." >&2; exit 1; }
     mkdir -p "$data" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
     python3 -m venv "$data/venv"
-    "$data/venv/bin/python" -m pip install --quiet --disable-pip-version-check cryptography
+    "$data/venv/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary cryptography cryptography
     "$data/venv/bin/python" - "$plist" "$label" "$log" "$data/venv/bin/python" "$here/wrist_trackpad.py" <<'PY'
 import plistlib, sys
 path, label, log, python, script = sys.argv[1:]
