@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
         python: ["3.10", "3.14"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -20,8 +20,8 @@ jobs:
       run:
         working-directory: daemon
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install cryptography zeroconf
@@ -44,7 +44,7 @@ jobs:
         shell: powershell
         working-directory: daemon
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: powershell -ExecutionPolicy Bypass -File install.ps1
       - name: Reinstall over itself, then check
         run: |
@@ -60,13 +60,17 @@ jobs:
           if (Get-NetFirewallRule -Group 'Wrist Trackpad' -ErrorAction SilentlyContinue) { throw 'rules left' }
           if (Test-Path "$([Environment]::GetFolderPath('Startup'))\Wrist Trackpad.lnk") { throw 'shortcut left' }
   install-macos:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     defaults:
       run:
         working-directory: daemon
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install twice with Apple's own Python
         run: |
           export PATH=/usr/bin:/bin:/usr/sbin:/sbin
