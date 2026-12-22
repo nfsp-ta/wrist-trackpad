@@ -36,3 +36,45 @@ jobs:
         run: python -m unittest -v test_system.ProcessTest.test_announcement_is_visible
         env:
           WT_MDNS: "1"
+  install-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v4
+      - run: powershell -ExecutionPolicy Bypass -File install.ps1
+      - name: Reinstall over itself, then check
+        run: |
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          Get-NetFirewallRule -Group 'Wrist Trackpad' | Format-Table DisplayName, Enabled, Profile, Action
+          if (@(Get-NetFirewallRule -Group 'Wrist Trackpad').Count -ne 2) { throw 'firewall rules' }
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Startup'))\Wrist Trackpad.lnk")) { throw 'shortcut' }
+      - name: Uninstall
+        run: |
+          powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
+          Start-Sleep 1
+          if (Get-NetUDPEndpoint -LocalPort 47800 -ErrorAction SilentlyContinue) { throw 'still running' }
+          if (Get-NetFirewallRule -Group 'Wrist Trackpad' -ErrorAction SilentlyContinue) { throw 'rules left' }
+          if (Test-Path "$([Environment]::GetFolderPath('Startup'))\Wrist Trackpad.lnk") { throw 'shortcut left' }
+  install-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install twice with Apple's own Python
+        run: |
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          python3 --version
+          ./install.sh
+          ./install.sh
+          sleep 4
+          launchctl print "gui/$(id -u)/io.github.nfsp-ta.wrist-trackpad" | grep -E 'state|last exit' || true
+          cat ~/Library/Logs/wrist-trackpad.log
+          grep -q 'listening on port 47800' ~/Library/Logs/wrist-trackpad.log
+          "$HOME/Library/Application Support/wrist-trackpad/venv/bin/python" -m unittest test_daemon

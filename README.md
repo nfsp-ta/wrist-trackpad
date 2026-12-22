@@ -1,6 +1,6 @@
 # Wrist Trackpad
 
-Use a Wear OS watch as a trackpad for a Linux computer.
+Use a Wear OS watch as a trackpad for a Linux, Windows or Mac computer.
 
 - **Slide** moves the pointer, **tap** clicks, the **crown** scrolls.
 - **Two-finger tap** or **long press** right-clicks.
@@ -12,23 +12,55 @@ Use a Wear OS watch as a trackpad for a Linux computer.
 
 ## Set up the computer
 
+Get the code (`git clone`, or Code > Download ZIP) and put it somewhere permanent, because
+the daemon runs from that folder.
+
+### Linux
+
 1. Allow the ports from your own network only (example for ufw; use your subnet):
 
        sudo ufw allow from 192.168.1.0/24 to any port 47800
        sudo ufw allow from 192.168.1.0/24 to any port 47801 proto tcp
 
 2. Install and start the service: `daemon/install.sh`
-3. Pair: `python3 daemon/wrist_trackpad.py pair`, choose the computer on the watch, and
-   check that both show the same code. Port 47801 is only open while this runs.
+3. Pair: `python3 daemon/wrist_trackpad.py pair`
+
+Needs Python 3.9+, `python3-cryptography` (pairing only) and `avahi-utils` (discovery only).
+To uninstall: `systemctl --user disable --now wrist-trackpad` and delete
+`~/.config/systemd/user/wrist-trackpad.service`.
+
+### Windows 10 and 11
+
+1. Install [Python](https://www.python.org/downloads/) 3.9 or later.
+2. In the `daemon` folder, run `powershell -ExecutionPolicy Bypass -File install.ps1`. Windows asks
+   for administrator approval once, to let the watch through the firewall on private networks.
+3. Pair with the command the installer prints.
+
+The pointer cannot be controlled while an administrator prompt or the lock screen is showing, or
+over programs running as administrator. To uninstall, run the same command with `-Uninstall`.
+
+### macOS
+
+1. Run `daemon/install.sh`. It needs Python 3.9 or later; Apple's own comes with
+   `xcode-select --install`.
+2. Allow Python under System Settings > Privacy & Security > Accessibility, and allow it to find
+   devices on the local network if asked.
+3. Pair with the command the installer prints.
+
+macOS support is checked by automated tests but has not been used with a watch yet. To uninstall:
+`launchctl bootout gui/$(id -u)/io.github.nfsp-ta.wrist-trackpad`, then delete that `.plist` from
+`~/Library/LaunchAgents` and `~/Library/Application Support/wrist-trackpad`.
+
+### Pairing and paired watches
+
+While `pair` runs, choose the computer on the watch and check that both show the same code. Port
+47801 is only open during pairing. A watch remembers one computer at a time.
 
 `wrist_trackpad.py devices` lists paired watches and `forget ID` removes one immediately.
-`serve --dry-run` prints events instead of moving the pointer.
-Needs Python 3.10+, `python3-cryptography` (pairing only) and `avahi-utils` (discovery only).
+`serve --dry-run` prints events instead of moving the pointer. Pairing keys are kept in
+`~/.config/wrist-trackpad`, or `%APPDATA%\wrist-trackpad` on Windows.
 
-To uninstall: `systemctl --user disable --now wrist-trackpad` and delete
-`~/.config/systemd/user/wrist-trackpad.service` and `~/.config/wrist-trackpad`.
-
-### uinput permission
+### uinput permission (Linux)
 
 The daemon needs write access to `/dev/uinput`. Steam's udev rules already grant it to the
 logged-in user. Without them, create `/etc/udev/rules.d/60-wrist-trackpad.rules` containing
