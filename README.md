@@ -37,7 +37,13 @@ logged-in user. Without them, create `/etc/udev/rules.d/60-wrist-trackpad.rules`
 
 and reboot.
 
-## Build and install the watch app
+## Install the watch app
+
+Download the APK from the [latest release](https://github.com/nfsp-ta/wrist-trackpad/releases/latest),
+turn on wireless debugging on the watch, `adb pair` and `adb connect` to it, then `adb install -r` the file.
+It needs Wear OS 4 or later and has only been tried on a Pixel Watch 2.
+
+## Build it yourself
 
     cd watch
     JAVA_HOME=/path/to/jdk-21 ./gradlew assembleRelease testDebugUnitTest
@@ -49,3 +55,7 @@ The unit tests include an end-to-end run of the app's protocol code against the 
 
 Pointer speed is `Gestures.gain`, **Double-tap time** is in the watch menu, crown speed is `CROWN_GAIN` in `MainActivity.kt`.
 The desktop's own mouse speed and acceleration settings apply on top.
+
+## License
+
+[MIT](LICENSE)
