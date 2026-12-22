@@ -58,4 +58,5 @@ The desktop's own mouse speed and acceleration settings apply on top.
 
 ## License
 
-[MIT](LICENSE)
+Copyright (C) 2026 nfsp-ta. Free software under the [GNU General Public License](LICENSE),
+version 3 or (at your option) any later version. It comes with no warranty.
