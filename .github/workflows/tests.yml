@@ -1,0 +1,38 @@
+name: Tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  daemon:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.14"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install cryptography zeroconf
+      - run: python -m unittest -v test_daemon test_system.ProcessTest.test_udp test_system.ProcessTest.test_tcp test_system.ProcessTest.test_survives_a_watch_that_vanishes
+      - name: Real pointer
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
+        run: python -m unittest -v test_system.RealMouseTest
+        env:
+          WT_REAL_MOUSE: "1"
+      - name: Announcement
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
+        run: python -m unittest -v test_system.ProcessTest.test_announcement_is_visible
+        env:
+          WT_MDNS: "1"

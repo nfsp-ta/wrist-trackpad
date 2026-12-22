@@ -79,7 +79,7 @@ class DaemonTest(unittest.IsolatedAsyncioTestCase):
         s = self.hello(); self.s.handle(self.inp(s, 1, held=1))
         self.dev.save({})
         self.assertIsNone(self.s.handle(self.inp(s, 2, held=1)))
-        self.assertEqual(self.m.ev[-1], ("button", w.BTN_LEFT, False))
+        self.assertEqual(self.m.ev[-1], ("button", w.LEFT, False))
 
     async def test_click_and_hold_watchdog(self):
         self.s.HOLD_TIMEOUT = 0.1

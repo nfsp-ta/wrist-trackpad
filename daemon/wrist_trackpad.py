@@ -10,24 +10,23 @@ The wire format is described in ../PROTOCOL.md.
 """
 import argparse
 import asyncio
-import fcntl
 import hashlib
 import hmac
 import json
 import os
 import secrets
-import shutil
 import signal
 import socket
 import struct
-import subprocess
 import sys
 import time
 from pathlib import Path
 
+from announce import announce
+from mouse import LEFT, MIDDLE, RIGHT, MouseError, PrintMouse, open_mouse
+
 PORT = 47800
 PAIR_PORT = 47801
-SERVICE = "_wristtrackpad._udp"
 
 # ---------------------------------------------------------------- wire format
 
@@ -58,74 +57,20 @@ def signed(value, bits):
     return value - (1 << bits) if value >> (bits - 1) else value
 
 
-# ---------------------------------------------------------------- mouse output
-
-EV_SYN, EV_KEY, EV_REL = 0, 1, 2
-REL_X, REL_Y, REL_WHEEL, REL_WHEEL_HI_RES = 0, 1, 8, 11
-BTN_LEFT, BTN_RIGHT, BTN_MIDDLE = 0x110, 0x111, 0x112
-UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT = 0x40045564, 0x40045565, 0x40045566
-UI_DEV_SETUP, UI_DEV_CREATE, UI_DEV_DESTROY = 0x405C5503, 0x5501, 0x5502
-
-
-class UinputMouse:
-    def __init__(self):
-        self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
-        for ev in (EV_KEY, EV_REL):
-            fcntl.ioctl(self.fd, UI_SET_EVBIT, ev)
-        for btn in (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE):
-            fcntl.ioctl(self.fd, UI_SET_KEYBIT, btn)
-        for rel in (REL_X, REL_Y, REL_WHEEL, REL_WHEEL_HI_RES):
-            fcntl.ioctl(self.fd, UI_SET_RELBIT, rel)
-        setup = struct.pack("HHHH80sI", 0x06, 0x1209, 0x5754, 1, b"Wrist Trackpad", 0)
-        fcntl.ioctl(self.fd, UI_DEV_SETUP, setup)
-        fcntl.ioctl(self.fd, UI_DEV_CREATE)
-
-    def _emit(self, *events):
-        data = b"".join(struct.pack("llHHi", 0, 0, *e) for e in events)
-        os.write(self.fd, data + struct.pack("llHHi", 0, 0, EV_SYN, 0, 0))
-
-    def move(self, dx, dy):
-        self._emit((EV_REL, REL_X, dx), (EV_REL, REL_Y, dy))
-
-    def scroll(self, hires, notches):
-        events = [(EV_REL, REL_WHEEL_HI_RES, hires)]
-        if notches:
-            events.append((EV_REL, REL_WHEEL, notches))
-        self._emit(*events)
-
-    def button(self, code, down):
-        self._emit((EV_KEY, code, int(down)))
-
-    def close(self):
-        fcntl.ioctl(self.fd, UI_DEV_DESTROY)
-        os.close(self.fd)
-
-
-class PrintMouse:
-    """--dry-run: print events as JSON lines instead of moving the pointer."""
-
-    def _out(self, *event):
-        print(json.dumps(event), flush=True)
-
-    def move(self, dx, dy):
-        self._out("move", dx, dy)
-
-    def scroll(self, hires, notches):
-        self._out("scroll", hires, notches)
-
-    def button(self, code, down):
-        self._out("button", code - BTN_LEFT, int(down))
-
-    def close(self):
-        pass
-
-
 # ---------------------------------------------------------------- paired devices
 
 
 def default_config():
-    base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    if sys.platform == "win32":
+        base = os.environ["APPDATA"]
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
     return Path(base) / "wrist-trackpad"
+
+
+def computer_name():
+    name = socket.gethostname()
+    return name[:-6] if name.endswith(".local") else name  # macOS adds it
 
 
 class Devices:
@@ -250,14 +195,14 @@ class Server:
             notches = int(s.wheel / 120)
             s.wheel -= notches * 120
             self.mouse.scroll(dw, notches)
-        for code, count in ((BTN_LEFT, left - ol), (BTN_RIGHT, right - orr)):
+        for code, count in ((LEFT, left - ol), (RIGHT, right - orr)):
             for _ in range(min(count & 0xFFFF, 4)):
                 if not self.clicks.full():
                     self.clicks.put_nowait(code)
         self._hold(s, held)
 
     def _hold(self, s, held):
-        for bit, code in ((1, BTN_LEFT), (2, BTN_RIGHT), (4, BTN_MIDDLE)):
+        for bit, code in ((1, LEFT), (2, RIGHT), (4, MIDDLE)):
             if (held ^ s.held) & bit:
                 self.mouse.button(code, bool(held & bit))
         s.held = held
@@ -337,15 +282,18 @@ async def serve(args):
         print(msg, file=sys.stderr, flush=True)
 
     try:
-        mouse = PrintMouse() if args.dry_run else UinputMouse()
-    except PermissionError:
-        sys.exit("No permission to open /dev/uinput. See 'uinput permission' in README.md.")
+        mouse = PrintMouse() if args.dry_run else open_mouse()
+    except MouseError as e:
+        sys.exit(str(e))
     server = Server(mouse, Devices(args.config), log)
     loop = asyncio.get_running_loop()
     stop = asyncio.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, stop.set)
-    avahi = None
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except NotImplementedError:  # Windows
+            signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
+    announcer = None
     tasks = []
     try:
         udp, _ = await loop.create_datagram_endpoint(
@@ -353,12 +301,7 @@ async def serve(args):
         tcp = await asyncio.start_server(Tcp(server).client, "0.0.0.0", args.port)
         tasks = [asyncio.create_task(server.click_worker()), asyncio.create_task(server.watchdog())]
         if not args.no_mdns:
-            if shutil.which("avahi-publish"):
-                avahi = subprocess.Popen(
-                    ["avahi-publish", "-s", socket.gethostname(), SERVICE, str(args.port)],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            else:
-                log("avahi-publish not found (package avahi-utils): the watch will need the IP address")
+            announcer = announce(computer_name(), args.port, log)
         log(f"listening on port {args.port}")
         await stop.wait()
         udp.close()
@@ -369,9 +312,8 @@ async def serve(args):
         await asyncio.gather(*tasks, return_exceptions=True)
         for s in server.active.values():
             server._hold(s, 0)
-        if avahi:
-            avahi.terminate()
-            avahi.wait()
+        if announcer:
+            announcer.close()
         mouse.close()
 
 
@@ -409,11 +351,11 @@ def pair(args):
 
     with socket.create_server(("0.0.0.0", args.pair_port)) as listener:
         listener.settimeout(180)
-        print(f"Open Wrist Trackpad on the watch and choose this computer ({socket.gethostname()}).")
+        print(f"Open Wrist Trackpad on the watch and choose this computer ({computer_name()}).")
         print(f"If it is not listed, enter this address on the watch: {local_ip()}", flush=True)
         try:
             conn, addr = listener.accept()
-        except TimeoutError:
+        except socket.timeout:
             sys.exit("No watch connected within three minutes.")
     with conn:
         conn.settimeout(120)
@@ -435,7 +377,7 @@ def pair(args):
             pub_d = private.public_key().public_bytes(
                 ser.Encoding.DER, ser.PublicFormat.SubjectPublicKeyInfo)
             nonce_d = secrets.token_bytes(16)
-            send(pub=pub_d.hex(), nonce=nonce_d.hex(), name=socket.gethostname())
+            send(pub=pub_d.hex(), nonce=nonce_d.hex(), name=computer_name())
             msg = recv()
             pub_w, nonce_w = bytes.fromhex(msg["pub"]), bytes.fromhex(msg["nonce"])
             name = "".join(c for c in str(msg.get("name", "watch"))[:40] if c.isprintable())
@@ -480,7 +422,13 @@ def main():
 
     devices = Devices(args.config)
     if args.cmd == "serve":
-        asyncio.run(serve(args))
+        # Windows' default loop stops receiving UDP after one unreachable reply address.
+        loop = asyncio.SelectorEventLoop()
+        asyncio.set_event_loop(loop)
+        try:
+            loop.run_until_complete(serve(args))
+        finally:
+            loop.close()
     elif args.cmd == "pair":
         pair(args)
     elif args.cmd == "devices":
