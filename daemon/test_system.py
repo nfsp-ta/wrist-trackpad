@@ -94,6 +94,16 @@ class ProcessTest(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("WT_MDNS") == "1", "set WT_MDNS=1")
     def test_announcement_is_visible(self):
+        if sys.platform == "darwin":  # ask the system's own mDNS service
+            d = Daemon(self, "--dry-run")
+            p = subprocess.Popen(["dns-sd", "-L", w.computer_name(), "_wristtrackpad._udp", "local"],
+                                 stdout=subprocess.PIPE, text=True)
+            self.addCleanup(p.stdout.close); self.addCleanup(p.wait); self.addCleanup(p.kill)
+            seen = []
+            threading.Thread(target=lambda: seen.extend(iter(p.stdout.readline, "")), daemon=True).start()
+            d.wait(lambda: any(f":{d.port} " in l for l in seen), 20)
+            print("announced:", seen[-1].strip())
+            return
         from zeroconf import ServiceBrowser, Zeroconf
         d = Daemon(self, "--dry-run")
         seen = {}

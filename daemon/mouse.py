@@ -161,7 +161,8 @@ class MacMouse:
         if not cg.CGRequestPostEventAccess():  # also opens the system's own prompt
             raise MouseError(
                 "macOS has not allowed this program to control the pointer. Turn it on in System "
-                "Settings > Privacy & Security > Accessibility, then start the daemon again.")
+                "Settings > Privacy & Security > Accessibility. The installed service then starts by itself "
+                "within a few seconds.")
 
     def location(self):
         event = self.cg.CGEventCreate(None)

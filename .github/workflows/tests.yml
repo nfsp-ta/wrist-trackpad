@@ -80,5 +80,7 @@ jobs:
           sleep 4
           launchctl print "gui/$(id -u)/io.github.nfsp-ta.wrist-trackpad" | grep -E 'state|last exit' || true
           cat ~/Library/Logs/wrist-trackpad.log
-          grep -q 'listening on port 47800' ~/Library/Logs/wrist-trackpad.log
+          # A test machine may not have granted the Accessibility permission; that is reported, not a crash.
+          grep -qE 'listening on port 47800|macOS has not allowed' ~/Library/Logs/wrist-trackpad.log
+          ! grep -q Traceback ~/Library/Logs/wrist-trackpad.log
           "$HOME/Library/Application Support/wrist-trackpad/venv/bin/python" -m unittest test_daemon
